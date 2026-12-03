@@ -19,6 +19,75 @@
 {% block content %}
 <div class="stack">
 
+    <section class="card" aria-labelledby="latestPiTitle">
+        <div class="card__header"><div><h2 id="latestPiTitle">Latest Raspberry Pi Capture</h2><p class="small muted">Captured and analyzed on the Raspberry Pi; refreshed automatically.</p></div><span class="pill pill--muted" id="piCaptureState">Loading</span></div>
+        <div class="card__body">
+            <div class="grid grid--split">
+                <div id="latestPiImageFrame" class="stack"><p class="small muted">No Raspberry Pi capture has been reported yet.</p></div>
+                <div class="stack" aria-live="polite">
+                    <p><strong>Captured:</strong> <span id="piCaptureTimestamp">Not yet reported</span></p>
+                    <p><strong>Produce:</strong> <span id="piProduceIdentity">Not yet reported</span></p>
+                    <p><strong>Ripeness:</strong> <span id="piRipeness">Not available</span></p>
+                    <p><strong>Days to ripen:</strong> <span id="piDaysToRipen">Not run</span></p>
+                    <p><strong>Remaining shelf life:</strong> <span id="piShelfLife">Not run</span></p>
+                    <p class="small muted" id="piShelfLifeNote"></p>
+                    <h3>YOLO detections</h3>
+                    <div id="piDetectionList" class="stack small"><p class="muted">Not yet reported</p></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="card" aria-labelledby="piEnvironmentTitle">
+        <div class="card__header"><div><h2 id="piEnvironmentTitle">Raspberry Pi Environment</h2><p class="small muted">Actual values from the latest Pi sensor report.</p></div><span class="small muted" id="piSensorStamp">Not yet reported</span></div>
+        <div class="card__body"><div class="grid grid--stats">
+            <div class="stat"><div class="stat__label">Temperature</div><div class="stat__value" id="piTemperatureValue">--</div><div class="stat__meta">BME280</div></div>
+            <div class="stat"><div class="stat__label">Relative humidity</div><div class="stat__value" id="piHumidityValue">--</div><div class="stat__meta" id="piHumiditySource">Not yet reported</div></div>
+            <div class="stat"><div class="stat__label">Atmospheric pressure</div><div class="stat__value" id="piPressureValue">--</div><div class="stat__meta">BME280</div></div>
+            <div class="stat"><div class="stat__label">MQ135 raw ADC</div><div class="stat__value" id="piAdcValue">--</div><div class="stat__meta">PCF8591 raw count</div></div>
+            <div class="stat"><div class="stat__label">Calibrated gas feature</div><div class="stat__value" id="piGasFeatureValue">--</div><div class="stat__meta">Shown only when reported</div></div>
+        </div></div>
+    </section>
+
+    <section class="card" aria-labelledby="deviceStatusTitle">
+        <div class="card__header"><h2 id="deviceStatusTitle">Windows Backend &amp; Raspberry Pi Status</h2><button class="btn btn--ghost btn--sm" id="piStatusRefresh">Refresh status</button></div>
+        <div class="card__body grid grid--split">
+            <section><h3>Windows backend</h3><div id="windowsBackendStatus" class="small muted">Checking backend and databaseâ€¦</div></section>
+            <section><h3>Remote Raspberry Pi</h3><div id="remotePiStatus" class="small muted">Not yet reported</div></section>
+            <section><h3>Pi-reported hardware</h3><div id="piHardwareStatus" class="small muted">Not yet reported</div></section>
+            <section><h3>Latest inference status</h3><div id="piModelStatus" class="small muted">Not yet reported</div></section>
+        </div>
+    </section>
+
+    <details class="card" id="manualEdgeDetails">
+        <summary class="card__header"><h2 id="edgeDemoTitle">Manual / Developer Testing</h2><span class="small muted">Optional image upload and local analysis</span></summary>
+        <div class="card__body stack">
+            <p class="small muted">Normal monitoring uses Raspberry Pi captures. This optional form runs the existing server-side analysis endpoint for development checks.</p>
+            <form id="edgeAnalysisForm" class="stack" enctype="multipart/form-data">
+                <div class="grid grid--split">
+                    <label class="field"><span class="field__label">Produce image</span><input class="input" type="file" name="image" accept="image/*" capture="environment" required></label>
+                    <label class="field"><span class="field__label">Manual humidity (% RH, optional)</span><input class="input" type="number" name="humidity_pct" min="0" max="100" step="0.1"></label>
+                </div>
+                <div class="grid grid--split">
+                    <label class="field"><span class="field__label">Temperature °C</span><input class="input" type="number" name="temperature_c" step="0.1"></label>
+                    <label class="field"><span class="field__label">Pressure hPa</span><input class="input" type="number" name="pressure_hpa" step="0.1"></label>
+                </div>
+                <p class="small muted">For the 27-feature fusion model, supply a JSON array of recent readings as temperature_c, humidity_pct, gas, and hours_since_previous. MQ135 raw ADC is stored separately; it is never treated as ppm or a trained gas feature.</p>
+                <label class="field"><span class="field__label">Fusion sensor history JSON (optional)</span><textarea class="input" name="rsl_history" rows="3" placeholder='[{"temperature_c":28,"humidity_pct":60,"gas":185,"hours_since_previous":0.033}]'></textarea></label>
+                <button class="btn btn--primary" type="submit">Analyze uploaded image</button>
+            </form>
+            <div id="edgeAnalysisResult" aria-live="polite" class="small"></div>
+            <section><h3>Device and model status</h3><div id="edgeSystemStatus" class="small muted">Checking Pi, camera, sensors, models and database…</div></section>
+            <section><h3>Analysis history</h3><div id="edgeHistory" class="stack small">Loading history…</div></section>
+        </div>
+    </details>
+
+    <section class="grid grid--stats" aria-label="Additional sensor readings">
+        <div class="stat"><div class="stat__label">Pressure</div><div class="stat__value" id="pressureValue">{% if snapshot.reading.get('pressure_hpa') is not none %}{{ '%.1f' % snapshot.reading.get('pressure_hpa') }}<small> hPa</small>{% else %}--{% endif %}</div><div class="stat__meta">BME280 / current source</div></div>
+        <div class="stat"><div class="stat__label">MQ135 ADC</div><div class="stat__value" id="mq135Value">{{ snapshot.reading.get('mq135_adc') if snapshot.reading.get('mq135_adc') is not none else '--' }}</div><div class="stat__meta">Raw digital value (0–255)</div></div>
+        <div class="stat"><div class="stat__label">Gas feature</div><div class="stat__value" id="gasFeatureValue">{{ snapshot.reading.get('gas_feature') if snapshot.reading.get('gas_feature') is not none else '--' }}</div><div class="stat__meta">Only populated after calibration</div></div>
+    </section>
+
     {{ model_banner(snapshot.model) }}
 
     {# --- environment tiles ------------------------------------------------- #}
@@ -210,4 +279,5 @@
 {% block scripts %}
 <script id="snapshotData" type="application/json">{{ snapshot | tojson }}</script>
 <script type="module" src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+<script type="module" src="{{ url_for('static', filename='js/edge-demo.js') }}"></script>
 {% endblock %}

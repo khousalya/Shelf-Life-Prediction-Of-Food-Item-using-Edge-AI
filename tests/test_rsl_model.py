@@ -150,7 +150,7 @@ class SplitParsing(unittest.TestCase):
     def test_missing_file_reports_the_path(self):
         split = HeldOutSplit("/nowhere")
         self.assertFalse(split.available)
-        self.assertIn("/nowhere", split.error)
+        self.assertIn(str(Path("/nowhere")), split.error)
 
     def test_missing_columns_are_named(self):
         split = HeldOutSplit(self.bundle("image_file,Day\na.jpg,1\n"))

@@ -8,6 +8,7 @@ extra fields: firmware on an edge node is harder to update than the server.
 from __future__ import annotations
 
 import os
+import json
 import uuid
 from typing import Any
 
@@ -78,6 +79,17 @@ def ingest_reading():
         cleaned = validate_payload(payload)
     except SensorValidationError as exc:
         return fail("invalid_reading", str(exc), 422)
+    raw_adc = payload.get("mq135_adc")
+    if raw_adc not in (None, ""):
+        try:
+            raw_adc = int(raw_adc)
+            if not 0 <= raw_adc <= 255:
+                raise ValueError
+        except (TypeError, ValueError):
+            return fail("invalid_reading", "mq135_adc must be an integer in 0..255.", 422)
+    cleaned["mq135_adc"] = raw_adc
+    cleaned["gas_feature"] = payload.get("gas_feature")
+    cleaned["humidity_source"] = str(payload.get("humidity_source") or "")[:40] or None
 
     item_id = payload.get("item_id")
     if item_id is not None:
@@ -124,6 +136,51 @@ def ingest_batch():
 
     touch_device(device["id"], (payload or {}).get("firmware"))
     return ok({"stored": stored, "rejected": rejected}, 201 if stored else 422)
+
+
+@bp.post("/v1/edge/predictions")
+def ingest_edge_prediction():
+    """Persist a prediction produced on the authenticated Raspberry Pi itself."""
+    device, error = _require_device()
+    if error:
+        return error
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not isinstance(payload.get("result"), dict):
+        return fail("invalid_body", "Send a JSON object with a result object.", 400)
+    result = payload["result"]
+    identity = result.get("identity") or {}
+    ripeness = result.get("ripeness") or {}
+    days = result.get("days_to_ripen") or {}
+    shelf = result.get("remaining_shelf_life") or {}
+    sensor = payload.get("sensors") or {}
+    hardware = payload.get("hardware_status")
+    if not isinstance(hardware, dict):
+        hardware = None
+    if not isinstance(identity, dict) or not isinstance(ripeness, dict):
+        return fail("invalid_result", "Model outputs must be JSON objects.", 422)
+    created = iso_now()
+    from ..db import execute
+    cursor = execute("""INSERT INTO edge_predictions (
+        user_id, created_at, captured_at, image_path, detections_json, hardware_status_json,
+        shelf_warnings_json, shelf_model, shelf_model_kind, identity, identity_confidence, ripeness,
+        ripeness_confidence, days_to_ripen, remaining_shelf_life_days,
+        temperature_c, pressure_hpa, humidity_pct, humidity_source, mq135_adc,
+        gas_feature, model_status, prediction_source
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'raspberry-pi-local')""",
+        (device["user_id"], created, str(payload.get("captured_at") or created),
+         str(payload.get("image_reference") or "")[:255] or None,
+         json.dumps(identity.get("detections") or []),
+         json.dumps(hardware) if hardware is not None else None,
+         json.dumps(shelf.get("warnings") or []),
+         shelf.get("model"), shelf.get("model_kind"),
+         identity.get("identity"), identity.get("confidence"), ripeness.get("class"),
+         ripeness.get("confidence"), days.get("days"), shelf.get("days"),
+         sensor.get("temperature_c"), sensor.get("pressure_hpa"), sensor.get("humidity_pct"),
+         sensor.get("humidity_source"), sensor.get("mq135_adc"), sensor.get("gas_feature"),
+         ";".join(str((result.get(k) or {}).get("status", "unknown"))
+                  for k in ("identity", "ripeness", "days_to_ripen", "remaining_shelf_life"))))
+    touch_device(device["id"], payload.get("firmware"))
+    return ok({"prediction_id": int(cursor.lastrowid), "created_at": created}, 201)
 
 
 @bp.post("/v1/captures")

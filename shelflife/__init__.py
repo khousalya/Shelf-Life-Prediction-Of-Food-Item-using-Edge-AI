@@ -55,6 +55,20 @@ def create_app(config_name: str | None = None, **overrides: Any) -> Flask:
 
     _configure_logging(app)
 
+    @app.get("/healthz")
+    def healthz():
+        """Small unauthenticated process/database liveness check for systemd."""
+        try:
+            conn = db_module.connect(app.config["DATABASE_PATH"])
+            try:
+                conn.execute("SELECT 1").fetchone()
+            finally:
+                conn.close()
+            return jsonify({"ok": True, "service": "shelflife", "database": "ok"})
+        except Exception:
+            app.logger.exception("health check database failure")
+            return jsonify({"ok": False, "service": "shelflife", "database": "error"}), 503
+
     os.makedirs(app.config["UPLOAD_DIR"], exist_ok=True)
     os.makedirs(app.config["MODEL_DIR"], exist_ok=True)
 
@@ -73,6 +87,10 @@ def create_app(config_name: str | None = None, **overrides: Any) -> Flask:
 
     app.extensions["weather"] = build_weather_source(app.config)
     app.extensions["predictors"] = build_registry(app.config)
+    from .edge_inference import EdgeInference
+    app.extensions["edge_inference"] = EdgeInference(
+        app.root_path + "/..", app.config.get("PRODUCE_IDENTITY_MODEL_DIR")
+    )
     status = app.extensions["predictors"].status()
     app.logger.info(
         "Active estimator: %s (%s, %s)",
@@ -115,7 +133,7 @@ def build_weather_source(config):
 def build_registry(config) -> PredictorRegistry:
     return PredictorRegistry(
         rsl_bundle_dir=config.get("RSL_BUNDLE_DIR", ""),
-        rsl_model_file=config.get("RSL_MODEL_FILE", "models/image_ensemble_blocked_full_float16.tflite"),
+        rsl_model_file=config.get("RSL_MODEL_FILE", "models/fusion_blocked_full_float16.tflite"),
         max_photo_age_hours=float(config.get("RSL_MAX_PHOTO_AGE_HOURS", 6.0)),
         trained_food_keys=tuple(config.get("RSL_TRAINED_FOOD_KEYS", ("banana",))),
     )

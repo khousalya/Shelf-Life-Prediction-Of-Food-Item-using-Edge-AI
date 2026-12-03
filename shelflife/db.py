@@ -14,7 +14,7 @@ from typing import Any, Iterable, Iterator
 
 from flask import current_app, g
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 9
 
 # --- schema -----------------------------------------------------------------
 # Tables are created in dependency order. Everything is IF NOT EXISTS so that
@@ -110,6 +110,9 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         humidity_pct   REAL,
         pressure_hpa   REAL,
         gas_ppm        REAL,
+        mq135_adc      INTEGER,
+        gas_feature    REAL,
+        humidity_source TEXT,
         source         TEXT NOT NULL DEFAULT 'simulated',
         FOREIGN KEY (user_id)   REFERENCES users (id)   ON DELETE CASCADE,
         FOREIGN KEY (device_id) REFERENCES devices (id) ON DELETE SET NULL,
@@ -141,6 +144,35 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         model_inputs         TEXT,
         FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
         FOREIGN KEY (item_id) REFERENCES items (id) ON DELETE CASCADE
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS edge_predictions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        captured_at TEXT,
+        image_path TEXT,
+        detections_json TEXT,
+        hardware_status_json TEXT,
+        shelf_warnings_json TEXT,
+        shelf_model TEXT,
+        shelf_model_kind TEXT,
+        identity TEXT,
+        identity_confidence REAL,
+        ripeness TEXT,
+        ripeness_confidence REAL,
+        days_to_ripen REAL,
+        remaining_shelf_life_days REAL,
+        temperature_c REAL,
+        pressure_hpa REAL,
+        humidity_pct REAL,
+        humidity_source TEXT,
+        mq135_adc INTEGER,
+        gas_feature REAL,
+        model_status TEXT NOT NULL,
+        prediction_source TEXT NOT NULL DEFAULT 'raspberry-pi-local',
+        FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
     )
     """,
     """
@@ -177,6 +209,7 @@ INDEX_STATEMENTS: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_alerts_user_time    ON alerts (user_id, created_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_items_user_status   ON items (user_id, status)",
     "CREATE INDEX IF NOT EXISTS idx_devices_user        ON devices (user_id)",
+    "CREATE INDEX IF NOT EXISTS idx_edge_predictions_user_time ON edge_predictions (user_id, created_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_users_role          ON users (role)",
 )
 
@@ -331,6 +364,20 @@ def _migrate_legacy_columns(conn: sqlite3.Connection) -> list[str]:
         "items": {
             # When the current photograph was taken; the trained model refuses a stale one.
             "image_captured_at": "ALTER TABLE items ADD COLUMN image_captured_at TEXT",
+        },
+        "readings": {
+            "mq135_adc": "ALTER TABLE readings ADD COLUMN mq135_adc INTEGER",
+            "gas_feature": "ALTER TABLE readings ADD COLUMN gas_feature REAL",
+            "humidity_source": "ALTER TABLE readings ADD COLUMN humidity_source TEXT",
+        },
+        "edge_predictions": {
+            "captured_at": "ALTER TABLE edge_predictions ADD COLUMN captured_at TEXT",
+            # Nullable reports preserve old records while retaining Pi YOLO/hardware output.
+            "detections_json": "ALTER TABLE edge_predictions ADD COLUMN detections_json TEXT",
+            "hardware_status_json": "ALTER TABLE edge_predictions ADD COLUMN hardware_status_json TEXT",
+            "shelf_warnings_json": "ALTER TABLE edge_predictions ADD COLUMN shelf_warnings_json TEXT",
+            "shelf_model": "ALTER TABLE edge_predictions ADD COLUMN shelf_model TEXT",
+            "shelf_model_kind": "ALTER TABLE edge_predictions ADD COLUMN shelf_model_kind TEXT",
         },
         "settings": {
             "theme": "ALTER TABLE settings ADD COLUMN theme TEXT NOT NULL DEFAULT 'system'",

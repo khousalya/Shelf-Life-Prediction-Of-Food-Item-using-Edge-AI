@@ -135,7 +135,11 @@ def latest_reading(user_id: int) -> dict[str, Any]:
                 "recorded_at": row["recorded_at"],
                 "temperature_c": row["temperature_c"],
                 "humidity_pct": row["humidity_pct"],
+                "pressure_hpa": row["pressure_hpa"],
                 "gas_ppm": row["gas_ppm"],
+                "mq135_adc": row["mq135_adc"],
+                "gas_feature": row["gas_feature"],
+                "humidity_source": row["humidity_source"],
                 "source": "live",
             }
             payload["mode"] = "live"
@@ -145,7 +149,11 @@ def latest_reading(user_id: int) -> dict[str, Any]:
             "recorded_at": None,
             "temperature_c": None,
             "humidity_pct": None,
+            "pressure_hpa": None,
             "gas_ppm": None,
+            "mq135_adc": None,
+            "gas_feature": None,
+            "humidity_source": None,
             "source": "none",
             "mode": "offline",
         }
@@ -176,6 +184,9 @@ def device_reading(user_id: int, device_id: int) -> dict[str, Any] | None:
         "humidity_pct": row["humidity_pct"],
         "pressure_hpa": row["pressure_hpa"],
         "gas_ppm": row["gas_ppm"],
+        "mq135_adc": row["mq135_adc"],
+        "gas_feature": row["gas_feature"],
+        "humidity_source": row["humidity_source"],
         "source": "live",
         "mode": "live",
     }
@@ -306,7 +317,8 @@ def _bucket(rows: Iterable[Any], now: datetime, hours: int, max_points: int) -> 
             continue
         offset = (stamp - start).total_seconds()
         index = int(min(max_points - 1, max(0, offset / span * max_points)))
-        slot = buckets.setdefault(index, {"temperature_c": [], "humidity_pct": [], "gas_ppm": []})
+        slot = buckets.setdefault(index, {"temperature_c": [], "humidity_pct": [], "pressure_hpa": [],
+                                          "gas_ppm": [], "gas_feature": [], "mq135_adc": []})
         for field in slot:
             value = row[field]
             if value is not None:
@@ -475,8 +487,9 @@ def record_live_reading(
         """
         INSERT INTO readings (
             user_id, device_id, item_id, recorded_at,
-            temperature_c, humidity_pct, pressure_hpa, gas_ppm, source
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'live')
+            temperature_c, humidity_pct, pressure_hpa, gas_ppm, source,
+            mq135_adc, gas_feature, humidity_source
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'live', ?, ?, ?)
         """,
         (
             user_id,
@@ -487,6 +500,9 @@ def record_live_reading(
             cleaned["humidity_pct"],
             cleaned["pressure_hpa"],
             cleaned["gas_ppm"],
+            cleaned.get("mq135_adc"),
+            cleaned.get("gas_feature"),
+            cleaned.get("humidity_source"),
         ),
     )
     return int(cursor.lastrowid)

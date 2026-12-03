@@ -14,6 +14,12 @@ const $ = (id) => document.getElementById(id);
 function renderReading(reading, mode) {
     const temp = $("tempValue");
     const humidity = $("humidityValue");
+    const pressure = $("pressureValue");
+    const mq135 = $("mq135Value");
+    const gasFeature = $("gasFeatureValue");
+    if (pressure) pressure.innerHTML = reading.pressure_hpa == null ? "--" : `${formatNumber(reading.pressure_hpa, 1)}<small> hPa</small>`;
+    if (mq135) mq135.textContent = reading.mq135_adc == null ? "--" : String(reading.mq135_adc);
+    if (gasFeature) gasFeature.textContent = reading.gas_feature == null ? "--" : String(reading.gas_feature);
 
     if (temp) {
         temp.innerHTML =
@@ -53,7 +59,7 @@ function renderReading(reading, mode) {
     const humidityMeta = $("humidityMeta");
     if (humidityMeta) {
         humidityMeta.textContent = {
-            live: "SHT31 sensor",
+            live: reading.humidity_source || "Live humidity input",
             observed: `Weather station, ${reading.place || "configured location"}`,
             offline: "No sensor reporting",
             simulated: "Built-in simulator",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import sys
 import threading
 import unittest
@@ -16,9 +17,11 @@ import pi_agent  # noqa: E402
 
 
 class GasCommand(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "these shell snippets use POSIX echo")
     def test_reads_a_number(self):
         self.assertEqual(pi_agent.read_gas("echo 185.5"), 185.5)
 
+    @unittest.skipIf(os.name == "nt", "these shell snippets use POSIX echo")
     def test_uses_the_last_token(self):
         self.assertEqual(pi_agent.read_gas("echo gas reading: 179"), 179.0)
 
@@ -43,6 +46,7 @@ class CaptureCommand(unittest.TestCase):
     def test_a_command_that_writes_nothing_is_reported(self):
         self.assertIsNone(pi_agent.capture_frame("true {path}"))
 
+    @unittest.skipIf(os.name == "nt", "this shell snippet uses POSIX sh")
     def test_a_command_that_writes_a_file(self):
         frame = pi_agent.capture_frame("sh -c 'printf jpeg > {path}'")
         self.assertIsNotNone(frame)
