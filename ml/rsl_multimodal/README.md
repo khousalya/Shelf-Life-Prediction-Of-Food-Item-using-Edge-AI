@@ -30,6 +30,7 @@ scripts/
   train_fusion.py                 stage 2 (branches frozen)
   evaluate.py                     comparison metrics, figures, graph consistency check
   export_tflite.py                float32 / float16 / dynamic / int8 + re-scoring
+  export_image_only_tflite.py     separate export/evaluation for image_model_blocked_full.keras
   ablations.py                    nearest-neighbour probe, ablation, leave-one-day-out
   pi_features.py                  on-device sensor feature reconstruction
   verify_pi_features.py           gate: replays the real stream through pi_features.py
@@ -68,14 +69,28 @@ re-training the heads afterwards takes seconds.
 
 ## Predict on a Raspberry Pi
 
+On a TensorFlow-capable development machine, export the existing single-head image model
+(no retraining):
+
 ```bash
-pip install tflite-runtime simplejpeg pillow numpy scikit-learn==1.8.0
-python scripts/predict_pi.py --image capture.jpg --temperature 28.7 --humidity 58.0 --gas 185
+python scripts/export_image_only_tflite.py
 ```
 
-Ship these to the Pi: `models/image_ensemble_blocked_full_float16.tflite`,
-`artifacts/sensor_scaler.pkl`, `artifacts/preprocessing_config.json`, and
-`scripts/predict_pi.py`, `scripts/pi_features.py` and `scripts/image_io.py`.
+This writes `models/image_model_blocked_full_float16.tflite` and evaluates Keras and TFLite
+predictions on the blocked held-out images. The generated report includes both sets of
+metrics, tensor shapes, file size, and the maximum prediction difference.
+
+```bash
+pip install tflite-runtime simplejpeg pillow numpy scikit-learn==1.8.0
+python scripts/predict_pi.py --image captures/pi-camera.jpg --json
+```
+
+For image-only prediction, copy `models/image_model_blocked_full_float16.tflite`,
+`artifacts/preprocessing_config.json`, and `scripts/predict_pi.py`, `scripts/image_io.py`,
+and `scripts/pi_features.py` to the matching project layout on the Pi. The predictor's
+default model is image-only and requires no sensor arguments. To run the fusion TFLite
+model instead, pass `--model models/fusion_blocked_full_float16.tflite` and all three
+supported sensor arguments; that is a separate, sensor-dependent route.
 
 ## Four things to know before the viva
 

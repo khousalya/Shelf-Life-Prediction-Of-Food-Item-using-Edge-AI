@@ -168,14 +168,17 @@ python scripts/evaluate.py     --split blocked
 Copy these five things to the Pi:
 
 ```
-models/image_ensemble_blocked_full_float16.tflite
+models/image_model_blocked_full_float16.tflite
 artifacts/preprocessing_config.json
 scripts/predict_pi.py
 scripts/image_io.py
+scripts/pi_features.py
 ```
 
-That is the whole list for the recommended export: it takes the photograph and nothing
-else, so `python scripts/predict_pi.py --image capture.jpg` is a complete command. Add
+That is the whole list for the existing single-head image model export: it takes the
+photograph and nothing else, so `python scripts/predict_pi.py --image capture.jpg` is a
+complete command. On the TensorFlow-capable export machine, create it with
+`python scripts/export_image_only_tflite.py`; this does not retrain the model. Add
 `artifacts/sensor_scaler.pkl` and `scripts/pi_features.py` only if you intend to run the
 older fusion export, which also needs `--temperature --humidity --gas`.
 
@@ -183,7 +186,7 @@ On the Pi:
 
 ```bash
 pip install tflite-runtime simplejpeg pillow numpy scikit-learn==1.8.0
-python predict_pi.py --image capture.jpg --temperature 28.7 --humidity 58.0 --gas 185
+python predict_pi.py --image captures/pi-camera.jpg --json
 ```
 
 `predict_pi.py` picks up `tflite_runtime` automatically when TensorFlow isn't installed.

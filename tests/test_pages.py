@@ -50,6 +50,25 @@ class PagesRender(AppTestCase):
     def test_simulated_data_is_labelled_on_the_dashboard(self):
         self.assertIn("Simulated data", self.get("/dashboard"))
 
+    def test_dashboard_prioritizes_pi_capture_and_collapses_manual_analysis(self):
+        body = self.get("/dashboard")
+        self.assertIn("Latest Raspberry Pi Capture", body)
+        self.assertIn('id="latestPiImageFrame"', body)
+        self.assertIn('id="piDetectionList"', body)
+        self.assertIn("Raspberry Pi Environment", body)
+        self.assertIn("Windows Backend &amp; Raspberry Pi Status", body)
+        self.assertIn("Manual / Developer Testing", body)
+        self.assertLess(body.index('<details class="card" id="manualEdgeDetails">'),
+                        body.index('id="edgeAnalysisForm"'))
+
+    def test_dashboard_monitoring_javascript_polls_read_only_apis(self):
+        script = self.client.get("/static/js/edge-demo.js").get_data(as_text=True)
+        self.assertIn("/api/v1/edge/status", script)
+        self.assertIn("source=raspberry-pi-local", script)
+        self.assertIn("setInterval", script)
+        self.assertIn("Not yet reported", script)
+        self.assertNotIn("POST", script.split("async function refreshMonitoring")[1].split("function shelfForManual")[0])
+
     def test_no_page_loads_assets_from_a_cdn(self):
         """Offline operation on the Pi depends on this staying true."""
         for path in ("/dashboard", "/items", "/alerts", "/device", "/profile", "/login", "/register"):
@@ -254,25 +273,24 @@ class ThemePicker(AppTestCase):
         self.assertIn('for="themeSelect"', body)
 
 
-class NoPressureInTheInterface(AppTestCase):
-    """Pressure is collected if hardware sends it, but never displayed."""
+class PressureDisplay(AppTestCase):
+    """BMP280 pressure is visible on the dashboard, alongside ambient readings."""
 
     def setUp(self):
         super().setUp()
         self.register_and_login()
 
-    def test_no_page_mentions_pressure(self):
+    def test_dashboard_displays_bmp280_pressure(self):
         self.create_item()
-        for path in ("/dashboard", "/items", "/alerts", "/device", "/profile"):
-            body = self.client.get(path).get_data(as_text=True).lower()
-            self.assertNotIn("pressure", body, path)
-            self.assertNotIn("hpa", body, path)
+        body = self.client.get("/dashboard").get_data(as_text=True).lower()
+        self.assertIn("pressure", body)
+        self.assertIn("hpa", body)
 
-    def test_the_item_page_does_not_mention_pressure(self):
+    def test_the_item_page_snapshot_carries_pressure(self):
         item = self.create_item()
         body = self.client.get(f"/items/{item['id']}").get_data(as_text=True).lower()
-        self.assertNotIn("pressure", body)
+        self.assertIn("pressure_hpa", body)
 
-    def test_the_dashboard_script_does_not_render_pressure(self):
+    def test_the_dashboard_script_renders_pressure(self):
         script = self.client.get("/static/js/dashboard.js").get_data(as_text=True)
-        self.assertNotIn("pressure", script.lower())
+        self.assertIn("pressurevalue", script.lower())

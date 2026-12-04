@@ -62,7 +62,11 @@ class SensorReading:
             "recorded_at": self.recorded_at,
             "temperature_c": self.temperature_c,
             "humidity_pct": self.humidity_pct,
+            "pressure_hpa": self.pressure_hpa,
             "gas_ppm": self.gas_ppm,
+            "mq135_adc": None,
+            "gas_feature": None,
+            "humidity_source": None,
             "source": self.source,
         }
 

@@ -1,0 +1,15 @@
+[Unit]
+Description=Shelf-Life Raspberry Pi sensor acquisition agent
+After=network-online.target shelflife.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/Shelf-Life-Prediction-Of-Food-Item-using-Edge-AI
+EnvironmentFile=/home/pi/Shelf-Life-Prediction-Of-Food-Item-using-Edge-AI/deploy/raspberry-pi/.env
+ExecStart=/home/pi/Shelf-Life-Prediction-Of-Food-Item-using-Edge-AI/.venv-pi/bin/python tools/pi_sensor_agent.py
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+# Raspberry Pi runtime; install OS-level camera/I2C packages separately.
+Flask>=3.0,<4.0
+waitress>=3.0
+numpy>=1.26
+pillow>=10.0
+onnxruntime>=1.20
+simplejpeg>=1.7
+scikit-learn==1.8.0
+smbus2>=0.4.3
+adafruit-blinka>=8.0
+adafruit-circuitpython-bme280>=2.6.25
+# Optional legacy humidity sensor: adafruit-circuitpython-sht31d
+# TFLite runtime installation varies by Raspberry Pi OS/Python ABI; see README.
+# Install only a compatible tflite-runtime or ai-edge-litert wheel, not Windows TF.

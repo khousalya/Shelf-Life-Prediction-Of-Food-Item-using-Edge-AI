@@ -137,9 +137,15 @@ class BaseConfig:
     RSL_BUNDLE_DIR = os.environ.get(
         "RSL_BUNDLE_DIR", str(BASE_DIR / "ml" / "rsl_multimodal")
     ).strip()
+    PRODUCE_IDENTITY_MODEL_DIR = os.environ.get(
+        "PRODUCE_IDENTITY_MODEL_DIR", str(BASE_DIR / "artifacts" / "produce_identity")
+    ).strip()
+    PRODUCE_CONFIDENCE_THRESHOLD = as_float(
+        os.environ.get("PRODUCE_CONFIDENCE_THRESHOLD"), 0.25
+    )
     # The export the report recommends: float16 keeps float32 accuracy at half the size.
     RSL_MODEL_FILE = os.environ.get(
-        "RSL_MODEL_FILE", "models/image_ensemble_blocked_full_float16.tflite"
+        "RSL_MODEL_FILE", "models/fusion_blocked_full_float16.tflite"
     ).strip()
     # The model reads what the food looks like, so it needs a recent photograph. Older
     # than this relative to the newest reading, the item falls back to the baseline.

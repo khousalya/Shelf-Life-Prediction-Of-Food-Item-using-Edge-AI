@@ -7,9 +7,9 @@ otherwise, so the same file works on the Pi and on a dev machine.
     pip install tflite-runtime pillow numpy
     python scripts/predict_pi.py --image capture.jpg
 
-Both exports are supported, and the model file decides which. The recommended
-`image_ensemble_*` export takes one input - the photograph - and needs no readings, no
-scaler and no session state. The older `fusion_*` export additionally takes the
+Both exports are supported, and the model file decides which. The existing
+`image_model_*` export takes one input - the photograph - and needs no readings, no
+scaler and no session state. The `fusion_*` export additionally takes the
 27-feature sensor vector, so with it the three readings are required:
 
     pip install tflite-runtime pillow numpy scikit-learn
@@ -77,6 +77,32 @@ def quantize_in(detail, value: np.ndarray) -> np.ndarray:
     return value.astype(detail["dtype"])
 
 
+def predict_image_only(interp, image: np.ndarray) -> float:
+    """Run the one-image/no-sensor route and return its un-clamped output in days."""
+    inputs = interp.get_input_details()
+    if len(inputs) != 1 or len(inputs[0]["shape"]) != 4:
+        raise ValueError("image-only model must have exactly one rank-4 image input")
+    detail = inputs[0]
+    shape = tuple(int(x) for x in detail["shape"])
+    if shape != (1, 224, 224, 3):
+        raise ValueError(f"expected image input (1, 224, 224, 3), got {shape}")
+    value = np.asarray(image, dtype="float32")
+    if value.shape == (224, 224, 3):
+        value = value[None, ...]
+    if value.shape != shape:
+        raise ValueError(f"image tensor has shape {value.shape}, expected {shape}")
+    interp.set_tensor(detail["index"], quantize_in(detail, value))
+    interp.invoke()
+    out_d = interp.get_output_details()[0]
+    raw_out = interp.get_tensor(out_d["index"])
+    if out_d["dtype"] in (np.int8, np.uint8):
+        scale, zero = out_d["quantization"]
+        raw_out = (raw_out.astype("float32") - zero) * scale
+    if np.asarray(raw_out).size != 1:
+        raise ValueError(f"expected one shelf-life scalar, got shape {np.asarray(raw_out).shape}")
+    return float(np.asarray(raw_out).ravel()[0])
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--image", required=True, type=Path)
@@ -86,7 +112,7 @@ def main() -> None:
     ap.add_argument("--minutes-since-previous", type=float, default=2.0,
                     help="sampling interval; used for the *_Rate features")
     ap.add_argument("--model", type=Path,
-                    default=MODELS / "image_ensemble_blocked_full_float16.tflite")
+                    default=MODELS / "image_model_blocked_full_float16.tflite")
     ap.add_argument("--split", default="blocked")
     ap.add_argument("--feature-set", default="full")
     ap.add_argument("--reset-session", action="store_true",
@@ -133,17 +159,18 @@ def main() -> None:
     loaded = load_image(args.image)
     image = loaded.pixels
 
-    interp.set_tensor(by_rank[4]["index"], quantize_in(by_rank[4], image))
-    if not image_only:
+    if image_only:
+        raw_rsl = predict_image_only(interp, image)
+    else:
+        interp.set_tensor(by_rank[4]["index"], quantize_in(by_rank[4], image))
         interp.set_tensor(by_rank[2]["index"], quantize_in(by_rank[2], sensor))
-    interp.invoke()
-
-    out_d = interp.get_output_details()[0]
-    raw_out = interp.get_tensor(out_d["index"])
-    if out_d["dtype"] in (np.int8, np.uint8):
-        scale, zero = out_d["quantization"]
-        raw_out = (raw_out.astype("float32") - zero) * scale
-    raw_rsl = float(np.asarray(raw_out).ravel()[0])
+        interp.invoke()
+        out_d = interp.get_output_details()[0]
+        raw_out = interp.get_tensor(out_d["index"])
+        if out_d["dtype"] in (np.int8, np.uint8):
+            scale, zero = out_d["quantization"]
+            raw_out = (raw_out.astype("float32") - zero) * scale
+        raw_rsl = float(np.asarray(raw_out).ravel()[0])
     rsl = float(np.clip(raw_rsl, 0.0, max_days))
 
     if builder is not None:

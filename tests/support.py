@@ -40,6 +40,7 @@ class AppTestCase(unittest.TestCase):
             DATABASE_PATH=str(root / "test.db"),
             UPLOAD_DIR=str(root / "uploads"),
             SENSOR_SOURCE=self.sensor_source,
+            PRODUCE_IDENTITY_MODEL_DIR=str(root / "no-identity-model"),
             RSL_BUNDLE_DIR=self.rsl_bundle or str(root / "no-model-bundle"),
             **({"RSL_MODEL_FILE": self.rsl_model_file} if self.rsl_model_file else {}),
         )

@@ -1,0 +1,25 @@
+# Python virtual environments
+.venv/
+.venv-web/
+.venv-yolo/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Environment variables and secrets
+.env
+.env.*
+
+# Local databases
+*.db
+
+# IDE files
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
