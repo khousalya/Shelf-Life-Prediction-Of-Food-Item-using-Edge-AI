@@ -11,6 +11,14 @@ export function wireAddItemForm(formId, onCreated) {
 
     const submit = form.querySelector('button[type="submit"]');
     const originalLabel = submit ? submit.innerHTML : "";
+    const foodSelect = form.querySelector('[name="food_type_id"]');
+    const varietyField = form.querySelector(".banana-variety-field");
+    const syncVariety = () => {
+        const key = foodSelect?.selectedOptions[0]?.dataset.foodKey;
+        if (varietyField) varietyField.hidden = key !== "banana";
+    };
+    foodSelect?.addEventListener("change", syncVariety);
+    syncVariety();
 
     // Default "stored since" to now, in the browser's own timezone.
     const storedAt = form.querySelector('input[name="stored_at"]');
@@ -53,6 +61,7 @@ export function wireAddItemForm(formId, onCreated) {
                 storage: String(data.get("storage") || "room"),
                 notes: String(data.get("notes") || "").trim(),
                 image_path: imagePath,
+                banana_variety: String(data.get("banana_variety") || ""),
             };
             if (rawStoredAt) {
                 // datetime-local has no timezone; interpret it as local time.

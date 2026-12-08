@@ -45,7 +45,7 @@ function shelfLifeText(days, status, warnings, model, modelKind) {
     if (modelKind !== "trained-model") {
         return { value: "Not shown", note: "The returned estimate is not identified as a trained-model result." };
     }
-    return { value: `${Number(days).toFixed(2)} days`, note: model || "Trained model" };
+    return { value: `${Number(days).toFixed(2)} days`, note: `Trained-model prediction · ${model || "RSL model"}` };
 }
 
 function renderLatestCapture(row) {
@@ -54,6 +54,8 @@ function renderLatestCapture(row) {
         if (state) { state.className = "pill pill--muted"; state.textContent = "Not yet reported"; }
         if (frame) frame.innerHTML = '<p class="small muted">No Raspberry Pi capture has been reported yet.</p>';
         ["piCaptureTimestamp", "piProduceIdentity"].forEach((id) => { if ($(id)) $(id).textContent = "Not yet reported"; });
+        ["piBananaVariety", "piVisualAdvisory"].forEach((id) => { if ($(id)) $(id).textContent = "Not yet reported"; });
+        if ($("piVisualObservations")) $("piVisualObservations").textContent = "";
         ["piRipeness", "piShelfLife"].forEach((id) => { if ($(id)) $(id).textContent = "Not available"; });
         $("piDaysToRipen").textContent = "Not run";
         $("piShelfLifeNote").textContent = "";
@@ -61,14 +63,36 @@ function renderLatestCapture(row) {
         return;
     }
     const statuses = parseStatuses(row);
-    if (state) { state.className = "pill pill--ok"; state.textContent = "Capture received"; }
+    const routeName = row.variety_info?.route || "";
+    if (state) {
+        const unavailable = routeName === "invalid";
+        state.className = unavailable ? "pill pill--muted" : "pill pill--ok";
+        state.textContent = unavailable ? "Analysis unavailable · capture a clearer image" : "Capture received";
+    }
     if (frame) frame.innerHTML = row.image_url
         ? `<img src="${escapeHtml(row.image_url)}" alt="Original Raspberry Pi capture" style="max-width:100%;height:auto;max-height:420px;object-fit:contain;border-radius:12px">`
         : '<p class="small muted">Image reference was not stored.</p>';
-    $("piCaptureTimestamp").textContent = when(row.captured_at || row.created_at);
+    const cameraSource = row.hardware_status?.camera_capture;
+    $("piCaptureTimestamp").textContent = cameraSource === "captured"
+        ? `CSI capture ${when(row.captured_at)}`
+        : `${cameraSource === "explicit_image" ? "Explicit image" : cameraSource === "fallback_image" ? "Configured fallback image" : "Image"}; capture time unverified; processed ${when(row.created_at)}`;
     const confidence = hasNumber(row.identity_confidence)
         ? ` · ${(Number(row.identity_confidence) * 100).toFixed(1)}% confidence` : " · confidence unavailable";
     $("piProduceIdentity").textContent = `${row.identity || "Identity unavailable"}${confidence}`;
+    const varietyInfo = row.variety_info || {};
+    const identification = varietyInfo.identification || {};
+    const variety = varietyInfo.variety || "Unknown";
+    const varietyConfidence = hasNumber(identification.confidence)
+        ? ` · ${(Number(identification.confidence) * 100).toFixed(1)}% confidence` : "";
+    $("piBananaVariety").textContent = `${variety}${varietyConfidence} · ${(varietyInfo.route || "unknown route").replaceAll("_", " ")}`;
+    if ($("piVarietyScope")) $("piVarietyScope").textContent = identification.source === "item_metadata"
+        ? `User selected; not model classified. ${varietyInfo.validation_scope || "Cultivar validation is not established."}`
+        : (varietyInfo.validation_scope || "No automatic banana variety model is configured.");
+    const advisory = row.visual_advisory || {};
+    $("piVisualAdvisory").textContent = advisory.advisory || "No visual advisory reported.";
+    const observations = advisory.observations || {};
+    $("piVisualObservations").textContent = Object.entries(observations)
+        .map(([key, value]) => `${key.replaceAll("_", " ")}: ${value}`).join(" · ");
     $("piRipeness").textContent = row.ripeness
         ? `${row.ripeness}${hasNumber(row.ripeness_confidence) ? ` · ${(Number(row.ripeness_confidence) * 100).toFixed(1)}% confidence` : ""}`
         : (statuses[1] || "Not applicable").replaceAll("_", " ");
@@ -120,7 +144,8 @@ function renderStatus(status) {
     if (!hardware) $("piHardwareStatus").textContent = "Not yet reported";
     else {
         const sensors = hardware.sensors || {};
-        const camera = hardware.camera_capture === "captured" ? "capture received"
+        const camera = hardware.camera_capture === "captured" ? "CSI capture received"
+            : hardware.camera_capture === "explicit_image" ? "explicit image used; CSI not used"
             : hardware.camera_capture === "fallback_image" ? "fallback image; camera not confirmed" : "Not yet reported";
         const parts = [
             `Camera: ${camera}`,
@@ -154,7 +179,9 @@ async function loadHistory() {
                 : shelfLifeText(row.remaining_shelf_life_days, states[3], row.shelf_warnings,
                     row.shelf_model || (oldPiModel ? "Raspberry Pi trained model" : null),
                     row.shelf_model_kind || (oldPiModel ? "trained-model" : null));
-            return `<article class="alert-row">${row.image_url ? `<img src="${escapeHtml(row.image_url)}" alt="Analyzed produce" style="width:64px;height:64px;object-fit:cover;border-radius:8px">` : ""}<div class="alert-row__body"><strong>${escapeHtml(row.identity || "Identity unavailable")}</strong> · ${escapeHtml(row.ripeness || "Not applicable")}<br><span class="muted">${when(row.captured_at || row.created_at)} · detections: ${escapeHtml(names || "not reported")} · days to ripe ${escapeHtml(days)} · shelf life ${escapeHtml(shelf.value)} (${escapeHtml(shelf.note)}) · ${escapeHtml(row.model_status || "status unavailable")}</span></div></article>`;
+            const varietyInfo = row.variety_info || {};
+            const advisory = row.visual_advisory?.advisory || "No visual advisory reported.";
+            return `<article class="alert-row">${row.image_url ? `<img src="${escapeHtml(row.image_url)}" alt="Analyzed produce" style="width:64px;height:64px;object-fit:cover;border-radius:8px">` : ""}<div class="alert-row__body"><strong>${escapeHtml(row.identity || "Identity unavailable")}</strong> · ${escapeHtml(row.ripeness || "Not applicable")}<br><span class="muted">${when(row.captured_at || row.created_at)} · detections: ${escapeHtml(names || "not reported")} · days to ripe ${escapeHtml(days)} · shelf life ${escapeHtml(shelf.value)} (${escapeHtml(shelf.note)}) · ${escapeHtml(row.model_status || "status unavailable")}</span><br><span>Variety: ${escapeHtml(varietyInfo.variety || "Unknown")} · ${escapeHtml((varietyInfo.route || "unknown route").replaceAll("_", " "))}</span><br><span class="muted">Visual advisory: ${escapeHtml(advisory)}</span></div></article>`;
         }).join("") : "No saved analyses yet.";
     } catch (error) { history.textContent = error.message; }
 }
@@ -184,6 +211,8 @@ function renderResult(data) {
       ${data.image_url ? `<img src="${escapeHtml(data.image_url)}" alt="Analyzed produce" style="max-width:280px;border-radius:12px">` : ""}
       <p><strong>Produce:</strong> ${escapeHtml(i.identity || "Unavailable")} ${i.confidence == null ? "" : `(${(Number(i.confidence) * 100).toFixed(1)}%)`} · ${escapeHtml(i.status || "unknown")}</p>
       <p><strong>Detections:</strong> ${escapeHtml(detections.map((x) => x.class_name).join(", ") || "none reported")}</p>
+      <p><strong>Banana variety:</strong> ${escapeHtml(data.variety || "Unknown")} · ${escapeHtml((data.processing_route || "unknown route").replaceAll("_", " "))}</p>
+      <p><strong>Visual advisory:</strong> ${escapeHtml(data.visual_advisory?.advisory || "Not available")}</p>
       <p><strong>Banana ripeness:</strong> ${escapeHtml(r.class || r.status || "Not run")} ${r.confidence == null ? "" : `(${(Number(r.confidence) * 100).toFixed(1)}%)`}</p>
       <p><strong>Days to ripen:</strong> ${d.days == null ? escapeHtml(d.status || "Not applicable") : `${Number(d.days).toFixed(2)} days`}</p>
       <p><strong>Remaining shelf life:</strong> ${escapeHtml(safeShelf.value)} · ${escapeHtml(safeShelf.note)}</p>

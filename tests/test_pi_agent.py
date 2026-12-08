@@ -7,8 +7,12 @@ import os
 import sys
 import threading
 import unittest
+import json
+import subprocess
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from tests.support import AppTestCase
 
@@ -52,6 +56,46 @@ class CaptureCommand(unittest.TestCase):
         self.assertIsNotNone(frame)
         self.assertEqual(frame.read_bytes(), b"jpeg")
         frame.unlink()
+
+    def test_rpicam_exit_255_retries_and_returns_only_new_output(self):
+        calls = []
+        def run(command, **kwargs):
+            calls.append(command)
+            if len(calls) == 1:
+                return subprocess.CompletedProcess(command, 255, "", "camera busy")
+            Path(command[-1]).write_bytes(b"fresh")
+            return subprocess.CompletedProcess(command, 0, "", "")
+        with patch("tools.pi_agent.subprocess.run", side_effect=run), \
+                patch("tools.pi_agent.time.sleep"):
+            frame = pi_agent.capture_frame("rpicam-still -n -o {path}")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(frame.read_bytes(), b"fresh")
+        frame.unlink()
+
+
+class OfflineBuffer(unittest.TestCase):
+    def test_partial_batch_rejections_remain_buffered(self):
+        class Uploader:
+            def send_batch(self, rows):
+                return {"data": {"stored": 1, "rejected": [{"index": 1, "reason": "bad row"}]}}
+        with tempfile.TemporaryDirectory() as temp:
+            buffer = Path(temp) / "buffer.jsonl"
+            buffer.write_text('{"id":1}\n{"id":2}\n', encoding="utf-8")
+            with patch.object(pi_agent, "BUFFER_PATH", buffer):
+                pi_agent.flush_buffer(Uploader())
+            self.assertEqual([json.loads(line) for line in buffer.read_text().splitlines()], [{"id": 2}])
+
+    def test_network_failure_keeps_current_and_later_rows(self):
+        class Uploader:
+            def send_batch(self, rows):
+                raise OSError("offline")
+        with tempfile.TemporaryDirectory() as temp:
+            buffer = Path(temp) / "buffer.jsonl"
+            buffer.write_text('{"id":1}\n{"id":2}\n', encoding="utf-8")
+            with patch.object(pi_agent, "BUFFER_PATH", buffer):
+                pi_agent.flush_buffer(Uploader())
+            self.assertEqual([json.loads(line) for line in buffer.read_text().splitlines()],
+                             [{"id": 1}, {"id": 2}])
 
 
 class LiveUpload(AppTestCase):

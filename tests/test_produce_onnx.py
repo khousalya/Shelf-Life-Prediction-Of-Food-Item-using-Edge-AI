@@ -155,11 +155,20 @@ class ProduceOnnxTests(unittest.TestCase):
                 self.image_shape = image.shape
                 return np.array([[0.1, 0.8, 0.08, 0.02]], dtype=np.float32)
 
+        class ConfirmedElakkiRouter:
+            def route(self, _path, pixels, *, produce_confirmed=True, selected_variety=None):
+                self.pixels = pixels
+                assert produce_confirmed
+                return {"route": "elakki_rsl", "variety": "Elakki",
+                    "identification": {"status": "confirmed", "confidence": .95},
+                    "visual_advisory": {"status": "ok", "observations": {}, "advisory": ""}}
+
         with tempfile.TemporaryDirectory() as folder:
             image_path = Path(folder) / "scene.jpg"
             Image.new("RGB", (64, 48), (90, 120, 20)).save(image_path)
             edge = EdgeInference(folder)
             edge.identity = FakeIdentity()
+            edge.variety_router = ConfirmedElakkiRouter()
             runner = BananaRunner()
             edge._banana_classifier_tflite = runner
             result = edge.predict(image_path)
@@ -167,10 +176,36 @@ class ProduceOnnxTests(unittest.TestCase):
         self.assertEqual(result["ripeness"]["class"], "ripe")
         self.assertEqual(result["ripeness"]["detection"]["class_name"], "banana")
         self.assertEqual(runner.image_shape, (1, 224, 224, 3))
+        self.assertEqual(edge.variety_router.pixels.shape, (20, 20, 3))
         self.assertEqual(result["days_to_ripen"]["status"], "not_applicable")
 
 
 class PiEdgeAgentIntegration(unittest.TestCase):
+    def test_explicit_image_wins_over_camera_capture(self):
+        from tools.pi_edge_agent import select_image
+
+        with tempfile.TemporaryDirectory() as folder:
+            photo = Path(folder) / "prepared.jpg"
+            Image.new("RGB", (12, 8), (20, 30, 40)).save(photo)
+            with patch("tools.pi_edge_agent.capture_frame", side_effect=AssertionError("camera must not run")):
+                selected, source = select_image(photo, "rpicam-still -o {path}")
+        self.assertEqual(selected, photo)
+        self.assertEqual(source, "explicit_image")
+
+    def test_camera_capture_precedes_configured_fallback(self):
+        from tools.pi_edge_agent import select_image
+
+        with tempfile.TemporaryDirectory() as folder:
+            camera, fallback = Path(folder) / "camera.jpg", Path(folder) / "fallback.jpg"
+            Image.new("RGB", (12, 8), (20, 30, 40)).save(camera)
+            Image.new("RGB", (12, 8), (50, 60, 70)).save(fallback)
+            with patch("tools.pi_edge_agent.capture_frame", return_value=camera):
+                selected, source = select_image(None, "rpicam-still -o {path}", fallback)
+            self.assertEqual((selected, source), (camera, "captured"))
+            with patch("tools.pi_edge_agent.capture_frame", return_value=None):
+                selected, source = select_image(None, "rpicam-still -o {path}", fallback)
+        self.assertEqual((selected, source), (fallback, "fallback_image"))
+
     def test_original_capture_and_structured_detections_reach_device_api(self):
         from tools import pi_edge_agent as agent
 
@@ -209,21 +244,28 @@ class PiEdgeAgentIntegration(unittest.TestCase):
             calls["timeout"] = timeout
             return FakeResponse()
 
+        def fake_upload(_uploader, image, _item_id, _captured_at):
+            calls["upload_image"] = Path(image)
+            return {"data": {"image_path": "saved.jpg"}}
+
         with tempfile.TemporaryDirectory() as folder:
             photo = Path(folder) / "captured.jpg"
             Image.new("RGB", (30, 20), "green").save(photo)
             argv = ["pi_edge_agent.py", "--image", str(photo), "--token", "test-token"]
             with (patch.object(sys, "argv", argv),
                   patch.object(agent, "default_capture_command", return_value=None),
+                  patch.object(agent, "capture_frame", side_effect=AssertionError("explicit image must win")),
                   patch.object(agent, "EdgeInference", FakeInference),
                   patch.object(agent, "RSLModel"),
                   patch.object(agent, "PiHardware", FakeHardware),
                   patch.object(agent, "Uploader", FakeUploader),
-                  patch.object(agent, "upload_capture", return_value={"data": {"image_path": "saved.jpg"}}),
+                  patch.object(agent, "upload_capture", side_effect=fake_upload),
                   patch("urllib.request.urlopen", side_effect=fake_urlopen)):
                 self.assertEqual(agent.main(), 0)
         self.assertEqual(calls["inference_image"], photo)
+        self.assertEqual(calls["upload_image"], photo)
         self.assertEqual(calls["request"]["image_reference"], "saved.jpg")
+        self.assertEqual(calls["request"]["hardware_status"]["camera_capture"], "explicit_image")
         self.assertEqual(calls["request"]["result"]["identity"]["detections"][0]["class_name"], "banana")
         self.assertEqual(calls["request"]["sensors"]["humidity_source"], "BME280")
 

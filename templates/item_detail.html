@@ -176,6 +176,9 @@
                 <div class="card__body">
                     <dl class="kv">
                         <dt>Produce</dt><dd>{{ item.food_name }}</dd>
+                        {% if item.food_key == 'banana' %}
+                        <dt>Banana variety</dt><dd>{{ item.banana_variety or 'Unknown / not recorded' }}{% if item.banana_variety %} <span class="tag">user selected</span>{% endif %}</dd>
+                        {% endif %}
                         {% if item.quantity %}<dt>Quantity</dt><dd>{{ item.quantity }}</dd>{% endif %}
                         <dt>Storage</dt><dd>{{ item.storage | capitalize }}</dd>
                         <dt>Modelled at</dt>
@@ -287,7 +290,7 @@
                         <label class="field__label" for="edit-food_type_id">Produce type</label>
                         <select class="select" id="edit-food_type_id" name="food_type_id">
                             {% for food in food_types %}
-                            <option value="{{ food.id }}" {{ 'selected' if food.key == item.food_key }}>
+                            <option value="{{ food.id }}" data-food-key="{{ food.key }}" {{ 'selected' if food.key == item.food_key }}>
                                 {{ food.emoji }} {{ food.name }}
                             </option>
                             {% endfor %}
@@ -298,6 +301,15 @@
                         <input class="input" id="edit-quantity" name="quantity" type="text"
                                maxlength="40" value="{{ item.quantity or '' }}">
                     </div>
+                </div>
+                <div class="field banana-variety-field" {{ 'hidden' if item.food_key != 'banana' }}>
+                    <label class="field__label" for="edit-banana_variety">Banana variety</label>
+                    <select class="select" id="edit-banana_variety" name="banana_variety">
+                        <option value="" {{ 'selected' if not item.banana_variety }}>Unknown / not recorded</option>
+                        <option value="Elakki" {{ 'selected' if item.banana_variety == 'Elakki' }}>Elakki (user selected)</option>
+                        <option value="Other" {{ 'selected' if item.banana_variety and item.banana_variety != 'Elakki' }}>Other or unknown variety</option>
+                    </select>
+                    <span class="field__hint">Manual item label, not an automatic classifier. Training records do not identify cultivar, so model outputs are not cultivar validated.</span>
                 </div>
                 <div class="field-row">
                     <div class="field">

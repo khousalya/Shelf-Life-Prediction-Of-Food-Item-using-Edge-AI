@@ -14,7 +14,7 @@ from typing import Any, Iterable, Iterator
 
 from flask import current_app, g
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 # --- schema -----------------------------------------------------------------
 # Tables are created in dependency order. Everything is IF NOT EXISTS so that
@@ -91,6 +91,7 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         closed_at      TEXT,
         image_path     TEXT,
         image_captured_at TEXT,
+        banana_variety TEXT,
         notes          TEXT,
         created_at     TEXT NOT NULL,
         updated_at     TEXT NOT NULL,
@@ -158,6 +159,8 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         shelf_warnings_json TEXT,
         shelf_model TEXT,
         shelf_model_kind TEXT,
+        variety_json TEXT,
+        visual_advisory_json TEXT,
         identity TEXT,
         identity_confidence REAL,
         ripeness TEXT,
@@ -364,6 +367,7 @@ def _migrate_legacy_columns(conn: sqlite3.Connection) -> list[str]:
         "items": {
             # When the current photograph was taken; the trained model refuses a stale one.
             "image_captured_at": "ALTER TABLE items ADD COLUMN image_captured_at TEXT",
+            "banana_variety": "ALTER TABLE items ADD COLUMN banana_variety TEXT",
         },
         "readings": {
             "mq135_adc": "ALTER TABLE readings ADD COLUMN mq135_adc INTEGER",
@@ -378,6 +382,8 @@ def _migrate_legacy_columns(conn: sqlite3.Connection) -> list[str]:
             "shelf_warnings_json": "ALTER TABLE edge_predictions ADD COLUMN shelf_warnings_json TEXT",
             "shelf_model": "ALTER TABLE edge_predictions ADD COLUMN shelf_model TEXT",
             "shelf_model_kind": "ALTER TABLE edge_predictions ADD COLUMN shelf_model_kind TEXT",
+            "variety_json": "ALTER TABLE edge_predictions ADD COLUMN variety_json TEXT",
+            "visual_advisory_json": "ALTER TABLE edge_predictions ADD COLUMN visual_advisory_json TEXT",
         },
         "settings": {
             "theme": "ALTER TABLE settings ADD COLUMN theme TEXT NOT NULL DEFAULT 'system'",

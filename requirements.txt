@@ -2,6 +2,7 @@
 # Runs on any Python 3.10+. This is all the monitoring interface needs to serve the
 # kinetic baseline estimator.
 Flask>=3.0,<4.0
+opencv-python-headless>=4.8
 
 # --- the trained shelf-life model (optional) ---------------------------------
 # To serve ml/rsl_multimodal, use requirements-model.txt in a Python 3.12

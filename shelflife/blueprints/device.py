@@ -20,6 +20,7 @@ from datetime import timedelta
 from ..db import iso_now, parse_ts, utcnow
 from ..security import authenticate_device, client_key, rate_limiter, touch_device
 from ..sensors import SensorValidationError, validate_payload
+from ..db import query_one
 
 bp = Blueprint("device", __name__, url_prefix="/api/device")
 
@@ -63,9 +64,8 @@ def ingest_reading():
          "recorded_at": "2026-08-25T10:30:00Z", "item_id": 7,
          "firmware": "pi-agent 1.1"}
 
-    At least one measurement is required. ``gas_ppm`` carries the gas sensor's raw
-    value in the same units the model was trained on (roughly 150-195 in the training
-    run); the trained model needs it, the baseline ignores it.
+    At least one measurement is required. ``mq135_adc`` is raw ADC and ``gas_feature``
+    is a separately calibrated training-scale value. Raw ADC is never treated as ppm.
     """
     device, error = _require_device()
     if error:
@@ -88,7 +88,10 @@ def ingest_reading():
         except (TypeError, ValueError):
             return fail("invalid_reading", "mq135_adc must be an integer in 0..255.", 422)
     cleaned["mq135_adc"] = raw_adc
-    cleaned["gas_feature"] = payload.get("gas_feature")
+    try:
+        cleaned["gas_feature"] = _optional_finite(payload.get("gas_feature"), "gas_feature")
+    except ValueError as exc:
+        return fail("invalid_reading", str(exc), 422)
     cleaned["humidity_source"] = str(payload.get("humidity_source") or "")[:40] or None
 
     item_id = payload.get("item_id")
@@ -127,15 +130,58 @@ def ingest_batch():
     stored, rejected = 0, []
     for index, row in enumerate(rows):
         try:
-            cleaned = validate_payload(row if isinstance(row, dict) else {})
+            row = row if isinstance(row, dict) else {}
+            cleaned = validate_payload(row)
+            cleaned["mq135_adc"] = _optional_adc(row.get("mq135_adc"))
+            cleaned["gas_feature"] = _optional_finite(row.get("gas_feature"), "gas_feature")
+            cleaned["humidity_source"] = str(row.get("humidity_source") or "")[:40] or None
         except SensorValidationError as exc:
             rejected.append({"index": index, "reason": str(exc)})
             continue
-        services.record_live_reading(device["user_id"], device["id"], None, cleaned)
+        except ValueError as exc:
+            rejected.append({"index": index, "reason": str(exc)})
+            continue
+        item_id = row.get("item_id")
+        if item_id is not None:
+            try:
+                item_id = int(item_id)
+            except (TypeError, ValueError):
+                rejected.append({"index": index, "reason": "item_id must be an integer"})
+                continue
+            if services.get_item(device["user_id"], item_id) is None:
+                rejected.append({"index": index, "reason": "item does not belong to this device owner"})
+                continue
+        services.record_live_reading(device["user_id"], device["id"], item_id, cleaned)
         stored += 1
 
-    touch_device(device["id"], (payload or {}).get("firmware"))
+    if stored:
+        touch_device(device["id"], (payload or {}).get("firmware"))
     return ok({"stored": stored, "rejected": rejected}, 201 if stored else 422)
+
+
+def _optional_adc(value):
+    if value in (None, ""):
+        return None
+    try:
+        result = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("mq135_adc must be an integer in 0..255")
+    if not 0 <= result <= 255:
+        raise ValueError("mq135_adc must be an integer in 0..255")
+    return result
+
+
+def _optional_finite(value, name):
+    if value in (None, ""):
+        return None
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a finite number")
+    import math
+    if not math.isfinite(result):
+        raise ValueError(f"{name} must be a finite number")
+    return result
 
 
 @bp.post("/v1/edge/predictions")
@@ -158,23 +204,37 @@ def ingest_edge_prediction():
         hardware = None
     if not isinstance(identity, dict) or not isinstance(ripeness, dict):
         return fail("invalid_result", "Model outputs must be JSON objects.", 422)
+    image_reference = payload.get("image_reference")
+    if image_reference:
+        image_reference = str(image_reference)
+        upload_dir = os.path.realpath(current_app.config["UPLOAD_DIR"])
+        resolved = os.path.realpath(os.path.join(upload_dir, image_reference))
+        if (os.path.basename(image_reference) != image_reference or
+                not resolved.startswith(upload_dir + os.sep) or
+                not os.path.isfile(resolved) or
+                not image_reference.startswith(f"dev{device['id']}_")):
+            return fail("invalid_image_reference", "Prediction image must reference this device's uploaded capture.", 422)
     created = iso_now()
     from ..db import execute
     cursor = execute("""INSERT INTO edge_predictions (
         user_id, created_at, captured_at, image_path, detections_json, hardware_status_json,
         shelf_warnings_json, shelf_model, shelf_model_kind, identity, identity_confidence, ripeness,
-        ripeness_confidence, days_to_ripen, remaining_shelf_life_days,
+        ripeness_confidence, days_to_ripen, remaining_shelf_life_days, variety_json, visual_advisory_json,
         temperature_c, pressure_hpa, humidity_pct, humidity_source, mq135_adc,
         gas_feature, model_status, prediction_source
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'raspberry-pi-local')""",
-        (device["user_id"], created, str(payload.get("captured_at") or created),
-         str(payload.get("image_reference") or "")[:255] or None,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'raspberry-pi-local')""",
+        (device["user_id"], created, str(payload.get("captured_at") or "") or None,
+         str(image_reference or "")[:255] or None,
          json.dumps(identity.get("detections") or []),
          json.dumps(hardware) if hardware is not None else None,
          json.dumps(shelf.get("warnings") or []),
          shelf.get("model"), shelf.get("model_kind"),
          identity.get("identity"), identity.get("confidence"), ripeness.get("class"),
          ripeness.get("confidence"), days.get("days"), shelf.get("days"),
+         json.dumps({"variety": result.get("variety"), "identification": result.get("variety_identification"),
+                     "route": result.get("processing_route"),
+                     "validation_scope": result.get("variety_validation_scope")}),
+         json.dumps(result.get("visual_advisory") or {}),
          sensor.get("temperature_c"), sensor.get("pressure_hpa"), sensor.get("humidity_pct"),
          sensor.get("humidity_source"), sensor.get("mq135_adc"), sensor.get("gas_feature"),
          ";".join(str((result.get(k) or {}).get("status", "unknown"))
@@ -210,7 +270,7 @@ def upload_capture():
 
     # When the frame was taken. The trained model pairs a photo with the readings around
     # it, so an agent that uploads a buffered frame late should say when it was captured.
-    captured_at = iso_now()
+    captured_at = None
     raw_captured = (request.form.get("captured_at") or "").strip()
     if raw_captured:
         parsed = parse_ts(raw_captured)
@@ -262,3 +322,16 @@ def device_heartbeat():
             "server_version": current_app.config["APP_VERSION"],
         }
     )
+
+
+@bp.get("/v1/items/<int:item_id>")
+def device_item_metadata(item_id: int):
+    """Return only the selected item's explicit variety routing metadata."""
+    device, error = _require_device()
+    if error:
+        return error
+    item = services.get_item(device["user_id"], item_id)
+    if item is None:
+        return fail("not_found", "No such item for this device owner.", 404)
+    return ok({"id": item_id, "food_key": item["food_key"],
+               "banana_variety": item.get("banana_variety")})

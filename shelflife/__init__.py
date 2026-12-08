@@ -89,7 +89,9 @@ def create_app(config_name: str | None = None, **overrides: Any) -> Flask:
     app.extensions["predictors"] = build_registry(app.config)
     from .edge_inference import EdgeInference
     app.extensions["edge_inference"] = EdgeInference(
-        app.root_path + "/..", app.config.get("PRODUCE_IDENTITY_MODEL_DIR")
+        app.root_path + "/..", app.config.get("PRODUCE_IDENTITY_MODEL_DIR"),
+        app.config.get("BANANA_VARIETY_MODEL_FILE") or None,
+        app.config.get("BANANA_VARIETY_CONFIDENCE_THRESHOLD", 0.80),
     )
     status = app.extensions["predictors"].status()
     app.logger.info(

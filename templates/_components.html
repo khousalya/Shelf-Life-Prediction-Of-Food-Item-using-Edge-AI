@@ -150,7 +150,7 @@
         <label class="field__label" for="{{ prefix }}food_type_id">Produce type</label>
         <select class="select" id="{{ prefix }}food_type_id" name="food_type_id" required>
             {% for food in food_types %}
-            <option value="{{ food.id }}">{{ food.emoji }} {{ food.name }}</option>
+            <option value="{{ food.id }}" data-food-key="{{ food.key }}">{{ food.emoji }} {{ food.name }}</option>
             {% endfor %}
         </select>
     </div>
@@ -159,6 +159,16 @@
         <input class="input" id="{{ prefix }}quantity" name="quantity" type="text"
                maxlength="40" placeholder="500 g">
     </div>
+</div>
+
+<div class="field banana-variety-field" hidden>
+    <label class="field__label" for="{{ prefix }}banana_variety">Banana variety</label>
+    <select class="select" id="{{ prefix }}banana_variety" name="banana_variety">
+        <option value="">Unknown / not recorded</option>
+        <option value="Elakki">Elakki (user selected)</option>
+        <option value="Other">Other or unknown variety</option>
+    </select>
+    <span class="field__hint">This is a manual item label, not an automatic variety result. Banana model training records do not identify cultivar; outputs are not cultivar validated.</span>
 </div>
 
 <div class="field-row">

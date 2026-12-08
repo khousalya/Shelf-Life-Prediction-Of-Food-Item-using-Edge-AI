@@ -46,6 +46,28 @@ class ItemLifecycle(AppTestCase):
         self.assertEqual(updated["label"], "Renamed")
         self.assertEqual(updated["quantity"], "3 kg")
 
+    def test_banana_variety_is_explicit_metadata_and_device_can_read_it(self):
+        with self.app.app_context():
+            banana_id = query_one("SELECT id FROM food_types WHERE key='banana'")["id"]
+        response = self.post_json("/api/v1/items", {
+            "label": "Demo banana", "food_type_id": banana_id, "banana_variety": "Elakki"})
+        self.assertEqual(response.status_code, 201, response.get_data(as_text=True))
+        item = response.get_json()["data"]["item"]
+        self.assertEqual(item["banana_variety"], "Elakki")
+        token_response = self.post_json("/api/v1/devices", {"name": "Pi"})
+        token = token_response.get_json()["data"]["token"]
+        metadata = self.client.get(f"/api/device/v1/items/{item['id']}",
+            headers={"Authorization": f"Bearer {token}"})
+        self.assertEqual(metadata.status_code, 200)
+        self.assertEqual(metadata.get_json()["data"]["banana_variety"], "Elakki")
+
+    def test_non_banana_cannot_receive_elakki_label(self):
+        with self.app.app_context():
+            tomato_id = query_one("SELECT id FROM food_types WHERE key='tomato'")["id"]
+        response = self.post_json("/api/v1/items", {
+            "label": "Tomato", "food_type_id": tomato_id, "banana_variety": "Elakki"})
+        self.assertEqual(response.status_code, 422)
+
     def test_marking_consumed_closes_the_item(self):
         item = self.create_item()
         self.post_json(f"/api/v1/items/{item['id']}", {"status": "consumed"}, method="PATCH")

@@ -146,6 +146,20 @@ class BatchIngest(AppTestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.get_json()["data"]["stored"], 5)
 
+    def test_batch_preserves_adc_calibration_and_item_device_link(self):
+        item = self.create_item()
+        response = self.post({"readings": [{"temperature_c": 24, "humidity_pct": 55,
+            "mq135_adc": 120, "gas_feature": 172.5, "item_id": item["id"]}]})
+        self.assertEqual(response.status_code, 201)
+        with self.app.app_context():
+            from shelflife.db import query_one
+            row = query_one("SELECT device_id, item_id, mq135_adc, gas_ppm, gas_feature FROM readings ORDER BY id DESC LIMIT 1")
+            self.assertIsNotNone(row["device_id"])
+            self.assertEqual(row["item_id"], item["id"])
+            self.assertEqual(row["mq135_adc"], 120)
+            self.assertIsNone(row["gas_ppm"])
+            self.assertEqual(row["gas_feature"], 172.5)
+
     def test_one_bad_row_does_not_discard_the_whole_buffer(self):
         rows = [{"temperature_c": 20}, {"temperature_c": 9999}, {"temperature_c": 22}]
         response = self.post({"readings": rows})
@@ -165,6 +179,8 @@ class BatchIngest(AppTestCase):
     def test_all_rows_invalid_returns_422(self):
         response = self.post({"readings": [{"temperature_c": 9999}]})
         self.assertEqual(response.status_code, 422)
+        devices = self.client.get("/api/v1/devices").get_json()["data"]["devices"]
+        self.assertIsNone(devices[0]["last_seen_at"])
 
 
 class CaptureUpload(AppTestCase):

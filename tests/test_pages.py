@@ -57,7 +57,7 @@ class PagesRender(AppTestCase):
         self.assertIn('id="piDetectionList"', body)
         self.assertIn("Raspberry Pi Environment", body)
         self.assertIn("Windows Backend &amp; Raspberry Pi Status", body)
-        self.assertIn("Manual / Developer Testing", body)
+        self.assertIn("Manual image testing", body)
         self.assertLess(body.index('<details class="card" id="manualEdgeDetails">'),
                         body.index('id="edgeAnalysisForm"'))
 

@@ -440,10 +440,10 @@ def rsl_history_for_item(user_id: int, item: dict[str, Any], since: datetime, un
         params.append(item["device_id"])
     rows = query_all(
         f"""
-        SELECT recorded_at, temperature_c, humidity_pct, gas_ppm
+        SELECT recorded_at, temperature_c, humidity_pct, gas_feature
         FROM readings
         WHERE user_id = ? AND source = 'live' AND recorded_at >= ? AND recorded_at <= ?
-          AND temperature_c IS NOT NULL AND humidity_pct IS NOT NULL AND gas_ppm IS NOT NULL
+          AND temperature_c IS NOT NULL AND humidity_pct IS NOT NULL AND gas_feature IS NOT NULL
           {device_clause}
         ORDER BY recorded_at ASC, id ASC
         """,
@@ -460,7 +460,7 @@ def rsl_history_for_item(user_id: int, item: dict[str, Any], since: datetime, un
             continue
         hours = 0.0 if previous is None else (stamp - previous).total_seconds() / 3600.0
         history.append(Reading(float(row["temperature_c"]), float(row["humidity_pct"]),
-                               float(row["gas_ppm"]), hours))
+                               float(row["gas_feature"]), hours))
         previous = stamp
     return history, previous
 
@@ -556,18 +556,19 @@ def create_item(
     notes: str | None = None,
     image_path: str | None = None,
     device_id: int | None = None,
+    banana_variety: str | None = None,
 ) -> int:
     now = iso_now()
     cursor = execute(
         """
         INSERT INTO items (
             user_id, food_type_id, device_id, label, quantity, storage,
-            stored_at, status, image_path, image_captured_at, notes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)
+            stored_at, status, image_path, image_captured_at, notes, banana_variety, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?)
         """,
         (
             user_id, food_type_id, device_id, label, quantity, storage,
-            stored_at, image_path, now if image_path else None, notes, now, now,
+            stored_at, image_path, now if image_path else None, notes, banana_variety, now, now,
         ),
     )
     return int(cursor.lastrowid)
@@ -575,7 +576,7 @@ def create_item(
 
 def update_item(user_id: int, item_id: int, fields: dict[str, Any]) -> bool:
     allowed = {"label", "quantity", "storage", "stored_at", "notes", "food_type_id",
-               "image_path", "image_captured_at", "device_id"}
+               "image_path", "image_captured_at", "device_id", "banana_variety"}
     updates = {key: value for key, value in fields.items() if key in allowed}
     # A new photograph restarts the clock the trained model checks, unless the caller
     # (a device capture) supplied the real capture time.
@@ -929,6 +930,7 @@ def summarise_item(
         "stored_at": item["stored_at"],
         "closed_at": item["closed_at"],
         "image_path": item["image_path"],
+        "banana_variety": item.get("banana_variety"),
         "notes": item["notes"],
         "food_key": item["food_key"],
         "food_name": item["food_name"],

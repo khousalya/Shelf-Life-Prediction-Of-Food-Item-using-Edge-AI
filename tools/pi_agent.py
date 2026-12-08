@@ -152,6 +152,14 @@ class Uploader:
         with urllib.request.urlopen(request, timeout=self.timeout) as response:
             return json.loads(response.read().decode("utf-8"))
 
+    def get_item_metadata(self, item_id: str | int) -> dict:
+        request = urllib.request.Request(
+            f"{self.base_url}/api/device/v1/items/{int(item_id)}",
+            headers={"Authorization": f"Bearer {self.token}", "User-Agent": FIRMWARE},
+        )
+        with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            return json.loads(response.read().decode("utf-8"))
+
     def send(self, reading: dict) -> dict:
         return self._post("/api/device/v1/readings", {**reading, "firmware": FIRMWARE})
 
@@ -159,6 +167,19 @@ class Uploader:
         return self._post(
             "/api/device/v1/readings/batch", {"readings": readings, "firmware": FIRMWARE}
         )
+
+
+def device_error_message(exc: Exception) -> str:
+    """Turn common device API failures into actionable, non-secret diagnostics."""
+    if isinstance(exc, urllib.error.HTTPError):
+        if exc.code in (401, 403):
+            return f"device authentication failed (HTTP {exc.code}); check SHELFLIFE_TOKEN"
+        return f"device API rejected the request (HTTP {exc.code} {exc.reason})"
+    if isinstance(exc, urllib.error.URLError):
+        return f"connection to the Windows backend failed: {exc.reason}"
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return f"connection to the Windows backend failed: {exc}"
+    return f"device API request failed: {exc}"
 
 
 def buffer_reading(reading: dict) -> None:
@@ -187,15 +208,34 @@ def flush_buffer(uploader: Uploader) -> None:
         return
 
     LOG.info("Flushing %d buffered readings", len(rows))
+    remaining = []
     for start in range(0, len(rows), 200):
         chunk = rows[start:start + 200]
         try:
             result = uploader.send_batch(chunk)
             LOG.info("Batch accepted: %s", result.get("data", {}))
+            rejected = {entry.get("index") for entry in result.get("data", {}).get("rejected", [])}
+            remaining.extend(row for index, row in enumerate(chunk) if index in rejected)
+        except urllib.error.HTTPError as exc:
+            LOG.error("Buffer upload refused: %s", device_error_message(exc))
+            remaining.extend(rows[start:])
+            _write_buffer_rows(remaining)
+            return
         except (urllib.error.URLError, OSError) as exc:
             LOG.warning("Buffer flush interrupted: %s", exc)
+            remaining.extend(rows[start:])
+            _write_buffer_rows(remaining)
             return
-    BUFFER_PATH.unlink(missing_ok=True)
+    _write_buffer_rows(remaining)
+
+
+def _write_buffer_rows(rows: list[dict]) -> None:
+    if not rows:
+        BUFFER_PATH.unlink(missing_ok=True)
+        return
+    temp = BUFFER_PATH.with_suffix(BUFFER_PATH.suffix + ".tmp")
+    temp.write_text("".join(json.dumps(row) + "\n" for row in rows[-MAX_BUFFER_ROWS:]), encoding="utf-8")
+    temp.replace(BUFFER_PATH)
 
 
 def read_gas(command: str, timeout: float = 10.0) -> float | None:
@@ -224,28 +264,43 @@ def default_capture_command() -> str | None:
     return None
 
 
-def capture_frame(command: str, timeout: float = 30.0) -> Path | None:
-    """Take one photo with the configured command. Returns the file, or None."""
+def capture_frame(command: str, timeout: float = 30.0, attempts: int = 2) -> Path | None:
+    """Take a fresh photo; retry transient camera failures and never reuse stale output."""
     target = Path(tempfile.gettempdir()) / f"shelflife-{uuid.uuid4().hex}.jpg"
-    try:
-        subprocess.run(shlex.split(command.replace("{path}", str(target))),
-                       capture_output=True, timeout=timeout, check=True)
-    except (OSError, subprocess.SubprocessError) as exc:
-        LOG.warning("Capture command failed: %s", exc)
+    for attempt in range(max(1, attempts)):
+        try:
+            command_line = command.replace("{path}", str(target))
+            args = shlex.split(command_line, posix=(os.name != "nt"))
+            if os.name == "nt":
+                args = [part.strip('"') for part in args]
+            done = subprocess.run(args,
+                                  capture_output=True, text=True, timeout=timeout)
+            if done.returncode == 0 and target.is_file() and target.stat().st_size:
+                return target
+            detail = (done.stderr or done.stdout or "no image was written").strip()[:240]
+            LOG.warning("CSI camera failed (exit %s, attempt %s/%s): %s",
+                        done.returncode, attempt + 1, attempts, detail)
+            # rpicam-still uses 255 for a transient camera acquisition failure.
+            if done.returncode != 255:
+                break
+        except (OSError, subprocess.SubprocessError) as exc:
+            LOG.warning("CSI capture could not run (attempt %s/%s): %s", attempt + 1, attempts, exc)
+            break
         target.unlink(missing_ok=True)
-        return None
-    if not target.is_file() or target.stat().st_size == 0:
-        LOG.warning("Capture command produced no file")
-        target.unlink(missing_ok=True)
-        return None
-    return target
+        if attempt + 1 < attempts:
+            time.sleep(.5)
+    target.unlink(missing_ok=True)
+    return None
 
 
-def upload_capture(uploader: "Uploader", path: Path, item_id: str, captured_at: str) -> dict:
+def upload_capture(uploader: "Uploader", path: Path, item_id: str, captured_at: str | None) -> dict:
     """POST a frame as multipart/form-data using only the standard library."""
     boundary = uuid.uuid4().hex
     parts = []
-    for name, value in (("item_id", item_id), ("captured_at", captured_at)):
+    fields = [("item_id", item_id)]
+    if captured_at:
+        fields.append(("captured_at", captured_at))
+    for name, value in fields:
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
     parts.append(
         f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="frame.jpg"\r\n'

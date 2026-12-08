@@ -69,9 +69,30 @@ humidity device, or explicitly set `SHELFLIFE_MANUAL_HUMIDITY` for fallback. To 
 training-run gas feature, supply both `SHELFLIFE_GAS_ADC_AT_152` and
 `SHELFLIFE_GAS_ADC_AT_193` from measured calibration references. This is a user-set
 linear mapping into the recorded model feature range, not a physical ppm calibration.
-Start one local capture/inference/sync with `.venv-pi/bin/python
-tools/pi_edge_agent.py --item-id <tracked-item-id>`; a stored fallback image can be
-passed with `--image <path-on-the-Pi>`.
+Start continuous reporting every 60 seconds with
+`.venv-pi/bin/python tools/pi_sensor_agent.py --url "$SHELFLIFE_URL" --interval 60`.
+Start local inference/sync with the existing `tools/pi_edge_agent.py` command. An
+explicit `--image` takes priority over the CSI camera. A configured
+`SHELFLIFE_FALLBACK_IMAGE` is only used after camera failure and is recorded as a
+fallback. Explicit and fallback images have no asserted capture time.
+
+## Banana item variety metadata
+
+No trained variety artifact is bundled. The item form supports an explicit manual
+selection of Elakki, Other, or Unknown. Selecting Elakki is a user assertion, not a
+classifier result. The ripeness training data available in this repository does not
+record banana cultivar, so ripeness and days-to-ripen outputs are not validated for a
+particular variety. With Unknown or Other, the agent returns the visual advisory and
+does not run banana-specific predictions. The Pi reads this selection from the
+authenticated item metadata endpoint using the existing `--item-id` and
+`SHELFLIFE_TOKEN` setup; no new command flag is needed.
+
+The days-to-ripen model still requires the original 39-value preprocessed vector via
+the existing `--sensor39` option. The 27-feature RSL vector is not interchangeable.
+Fusion RSL also requires five recent historical readings, including a calibrated
+training-scale `gas_feature`; raw `mq135_adc` does not satisfy that input. Local RSL
+history ignores readings older than ten minutes by default; adjust
+`SHELFLIFE_RSL_MAX_READING_AGE_SECONDS` only to a justified operational window.
 
 ## Produce identity model
 
@@ -84,3 +105,15 @@ for this deployed detector.
 The existing banana models are separate and only run when the identity model returns
 `banana`. The shelf-life fusion model's experiment covers a banana-only 11-day run;
 its output remains explicitly out of validation scope for all other produce.
+
+## Banana variety routing
+
+No verified banana-variety model is bundled. A configured `BANANA_VARIETY_MODEL_FILE`
+is optional. The tracked-item form can explicitly label a banana as Elakki to permit
+the existing pipeline; the dashboard reports this as user-selected with no fabricated
+confidence and explains the cultivar-validation limitation. Unknown or Other varieties
+remain on the advisory-only path. Never treat YOLO's generic Banana class as a cultivar.
+
+Recognised other varieties remain on the advisory-only path. The dashboard records
+the variety status, selected route, colour/brown/dark observations, and advisory text.
+The local colour checks are observations, not a trained freshness or food-safety model.

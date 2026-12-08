@@ -8,6 +8,11 @@ const environment = readJsonScript("envData", { points: [] }) || { points: [] };
 
 const $ = (id) => document.getElementById(id);
 const itemId = item ? item.id : null;
+const editFood = $("edit-food_type_id");
+editFood?.addEventListener("change", () => {
+    const field = document.querySelector("#editItemForm .banana-variety-field");
+    if (field) field.hidden = editFood.selectedOptions[0]?.dataset.foodKey !== "banana";
+});
 
 /* ------------------------------------------------------------- gauge ----- */
 function fractionRemaining(record) {
@@ -154,6 +159,7 @@ if (editForm && item) {
                 quantity: String(data.get("quantity") || "").trim(),
                 storage: String(data.get("storage") || ""),
                 notes: String(data.get("notes") || "").trim(),
+                banana_variety: String(data.get("banana_variety") || ""),
             };
             const rawStoredAt = String(data.get("stored_at") || "").trim();
             if (rawStoredAt) payload.stored_at = new Date(rawStoredAt).toISOString();

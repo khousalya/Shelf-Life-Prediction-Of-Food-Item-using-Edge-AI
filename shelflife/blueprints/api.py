@@ -159,6 +159,9 @@ def create_item():
         return fail("invalid_food_type", "Choose a produce type.", 422)
     if services.food_type_by_id(food_type_id) is None:
         return fail("invalid_food_type", "That produce type does not exist.", 422)
+    variety = _validated_banana_variety(payload.get("banana_variety"), food_type_id)
+    if variety[1]:
+        return fail("invalid_banana_variety", variety[1], 422)
 
     storage = (payload.get("storage") or "room").strip().lower()
     if storage not in services.STORAGE_LOCATIONS:
@@ -179,7 +182,8 @@ def create_item():
         return fail("invalid_image", "Unknown image reference.", 422)
 
     item_id = services.create_item(
-        user["id"], food_type_id, label, quantity, storage, stored_at, notes, image_path
+        user["id"], food_type_id, label, quantity, storage, stored_at, notes, image_path,
+        banana_variety=variety[0]
     )
     item = services.get_item(user["id"], item_id)
     settings = services.user_settings(user["id"])
@@ -215,6 +219,14 @@ def patch_item(item_id: int):
         if services.food_type_by_id(food_type_id) is None:
             return fail("invalid_food_type", "That produce type does not exist.", 422)
         fields["food_type_id"] = food_type_id
+        if services.food_type_by_id(food_type_id).get("key", "").casefold() != "banana":
+            fields["banana_variety"] = None
+    if "banana_variety" in payload:
+        food_type_id = fields.get("food_type_id", services.get_item(user["id"], item_id)["food_type_id"])
+        variety, variety_error = _validated_banana_variety(payload.get("banana_variety"), food_type_id)
+        if variety_error:
+            return fail("invalid_banana_variety", variety_error, 422)
+        fields["banana_variety"] = variety
     if "storage" in payload:
         storage = (payload.get("storage") or "").strip().lower()
         if storage not in services.STORAGE_LOCATIONS:
@@ -251,6 +263,20 @@ def patch_item(item_id: int):
     # Anything that changes the item changes its prediction, so recompute now.
     prediction = services.refresh_item_prediction(user["id"], item, reading, force=True)
     return ok({"item": services.summarise_item(user["id"], item, reading, threshold, prediction)})
+
+
+def _validated_banana_variety(value, food_type_id):
+    food = services.food_type_by_id(food_type_id)
+    if food is None:
+        return None, "Choose a valid produce type."
+    value = str(value or "").strip()
+    if not value or value.casefold() in {"unknown", "not recorded"}:
+        return None, None
+    if food.get("key", "").casefold() != "banana":
+        return None, "Banana variety can only be set for a banana item."
+    if len(value) > 40:
+        return None, "Banana variety must be 40 characters or fewer."
+    return ("Elakki" if value.casefold() == "elakki" else value), None
 
 
 @bp.delete("/v1/items/<int:item_id>")
@@ -384,16 +410,19 @@ def edge_predict():
     execute("""INSERT INTO edge_predictions (
         user_id, created_at, captured_at, image_path, detections_json, hardware_status_json,
         shelf_warnings_json, shelf_model, shelf_model_kind, identity, identity_confidence, ripeness,
-        ripeness_confidence, days_to_ripen, remaining_shelf_life_days,
+        ripeness_confidence, days_to_ripen, remaining_shelf_life_days, variety_json, visual_advisory_json,
         temperature_c, pressure_hpa, humidity_pct, humidity_source, mq135_adc,
         gas_feature, model_status, prediction_source
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'windows-manual')""",
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'windows-manual')""",
         (user["id"], iso_now(), request.form.get("captured_at") or iso_now(), name,
          json.dumps(identity.get("detections") or []), None,
          json.dumps(shelf.get("warnings") or []),
          shelf.get("model"), shelf.get("model_kind"),
          identity.get("identity"), identity.get("confidence"),
          ripe.get("class"), ripe.get("confidence"), days.get("days"), shelf.get("days"),
+         json.dumps({"variety": result.get("variety"), "identification": result.get("variety_identification"),
+                     "route": result.get("processing_route")}),
+         json.dumps(result.get("visual_advisory") or {}),
          number("temperature_c"), number("pressure_hpa"), number("humidity_pct"),
          request.form.get("humidity_source"), int(number("mq135_adc")) if number("mq135_adc") is not None else None,
          number("gas_feature"), model_status))
@@ -424,13 +453,22 @@ def edge_history():
             ("detections_json", "detections", []),
             ("hardware_status_json", "hardware_status", None),
             ("shelf_warnings_json", "shelf_warnings", []),
+            ("variety_json", "variety_info", {}),
+            ("visual_advisory_json", "visual_advisory", {}),
         ):
             try:
                 record[target] = json.loads(record[field]) if record.get(field) else fallback
             except (TypeError, ValueError):
                 record[target] = fallback
-        record["image_url"] = (url_for("static", filename=f"uploads/{record['image_path']}")
-                                if record.get("image_path") else None)
+        image_name = record.get("image_path")
+        upload_dir = os.path.realpath(current_app.config["UPLOAD_DIR"])
+        image_file = os.path.realpath(os.path.join(upload_dir, image_name or ""))
+        record["image_url"] = (
+            url_for("static", filename=f"uploads/{image_name}")
+            if image_name and os.path.basename(image_name) == image_name
+            and image_file.startswith(upload_dir + os.sep) and os.path.isfile(image_file)
+            else None
+        )
         predictions.append(record)
     return ok({"predictions": predictions})
 

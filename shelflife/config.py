@@ -143,6 +143,12 @@ class BaseConfig:
     PRODUCE_CONFIDENCE_THRESHOLD = as_float(
         os.environ.get("PRODUCE_CONFIDENCE_THRESHOLD"), 0.25
     )
+    # No variety model is bundled. When configured, it must be a local model
+    # whose metadata explicitly contains an Elakki class.
+    BANANA_VARIETY_MODEL_FILE = os.environ.get("BANANA_VARIETY_MODEL_FILE", "").strip()
+    BANANA_VARIETY_CONFIDENCE_THRESHOLD = as_float(
+        os.environ.get("BANANA_VARIETY_CONFIDENCE_THRESHOLD"), 0.80
+    )
     # The export the report recommends: float16 keeps float32 accuracy at half the size.
     RSL_MODEL_FILE = os.environ.get(
         "RSL_MODEL_FILE", "models/fusion_blocked_full_float16.tflite"

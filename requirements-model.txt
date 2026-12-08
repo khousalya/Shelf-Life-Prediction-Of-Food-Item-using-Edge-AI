@@ -10,6 +10,7 @@ waitress>=3.0            # production WSGI server used by tools/serve.sh
 tensorflow==2.20.0       # TFLite interpreter + the exact JPEG decoder used in training
 numpy>=1.26
 pillow>=10.0             # image probing, LANCZOS resize, JPEG re-encode
+opencv-python-headless>=4.8 # local blur and colour-region observations
 simplejpeg>=1.7          # TF-identical JPEG decoding where TensorFlow is absent (Pi)
 
 # Pinned: ml/rsl_multimodal/artifacts/sensor_scaler.pkl was pickled with 1.8.0. Other

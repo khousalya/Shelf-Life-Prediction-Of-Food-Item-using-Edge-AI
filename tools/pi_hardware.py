@@ -93,13 +93,25 @@ class PiHardware:
             self._read_humidity(data, h, "manual-demonstration")
         data["hardware"]["humidity"] = "humidity_pct" in data
         if adc_available:
-            raw = self.read_adc(adc_channel)
-            gas_feature = None
-            gas_status = "raw ADC only; calibration and training-scale mapping not established"
-            if self.gas_adc_low is not None and self.gas_adc_high is not None:
-                gas_feature = self.map_adc_to_training_feature(raw, self.gas_adc_low, self.gas_adc_high)
-                gas_status = "explicit user linear mapping to training Gas feature range; not ppm"
-            data.update(mq135_adc=raw, gas_feature=gas_feature, gas_status=gas_status)
+            try:
+                raw = self.read_adc(adc_channel)
+            except Exception as exc:
+                data["hardware"]["pcf8591"] = False
+                data["diagnostics"].append(f"PCF8591/MQ135 read failed: {exc}")
+                data.update(mq135_adc=None, gas_feature=None, gas_status="ADC read failed")
+            else:
+                gas_feature = None
+                gas_status = "raw ADC only; calibration and training-scale mapping not established"
+                if self.gas_adc_low is not None and self.gas_adc_high is not None:
+                    try:
+                        gas_feature = self.map_adc_to_training_feature(
+                            raw, self.gas_adc_low, self.gas_adc_high
+                        )
+                        gas_status = "explicit user linear mapping to training Gas feature range; not ppm"
+                    except (TypeError, ValueError) as exc:
+                        data["diagnostics"].append(f"MQ135 gas-feature calibration invalid: {exc}")
+                        gas_status = "raw ADC only; configured calibration is invalid"
+                data.update(mq135_adc=raw, gas_feature=gas_feature, gas_status=gas_status)
         else:
             data.update(mq135_adc=None, gas_feature=None, gas_status="ADC unavailable")
         return data

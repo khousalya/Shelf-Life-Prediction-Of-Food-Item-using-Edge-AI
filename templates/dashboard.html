@@ -25,12 +25,16 @@
             <div class="grid grid--split">
                 <div id="latestPiImageFrame" class="stack"><p class="small muted">No Raspberry Pi capture has been reported yet.</p></div>
                 <div class="stack" aria-live="polite">
-                    <p><strong>Captured:</strong> <span id="piCaptureTimestamp">Not yet reported</span></p>
+                    <p><strong>Image time:</strong> <span id="piCaptureTimestamp">Not yet reported</span></p>
                     <p><strong>Produce:</strong> <span id="piProduceIdentity">Not yet reported</span></p>
+                    <p><strong>Banana variety:</strong> <span id="piBananaVariety">Not yet reported</span></p>
+                    <p class="small muted" id="piVarietyScope"></p>
                     <p><strong>Ripeness:</strong> <span id="piRipeness">Not available</span></p>
                     <p><strong>Days to ripen:</strong> <span id="piDaysToRipen">Not run</span></p>
                     <p><strong>Remaining shelf life:</strong> <span id="piShelfLife">Not run</span></p>
                     <p class="small muted" id="piShelfLifeNote"></p>
+                    <p><strong>Visual advisory:</strong> <span id="piVisualAdvisory">Not yet reported</span></p>
+                    <div id="piVisualObservations" class="small muted"></div>
                     <h3>YOLO detections</h3>
                     <div id="piDetectionList" class="stack small"><p class="muted">Not yet reported</p></div>
                 </div>
@@ -60,7 +64,7 @@
     </section>
 
     <details class="card" id="manualEdgeDetails">
-        <summary class="card__header"><h2 id="edgeDemoTitle">Manual / Developer Testing</h2><span class="small muted">Optional image upload and local analysis</span></summary>
+        <summary class="card__header"><h2 id="edgeDemoTitle">Manual image testing</h2><span class="small muted">Optional image upload and local analysis</span></summary>
         <div class="card__body stack">
             <p class="small muted">Normal monitoring uses Raspberry Pi captures. This optional form runs the existing server-side analysis endpoint for development checks.</p>
             <form id="edgeAnalysisForm" class="stack" enctype="multipart/form-data">
